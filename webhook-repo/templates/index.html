@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub Webhook Events</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <h1>GitHub Webhook Events</h1>
+        <p class="subtle">
+          Polling every 15 seconds. Latest events shown first.
+          <span id="status" class="status">Loading…</span>
+        </p>
+      </header>
+
+      <section class="card">
+        <div class="meta">
+          <span>Last updated:</span> <span id="lastUpdated">—</span>
+        </div>
+        <ol id="events" class="events"></ol>
+        <div id="empty" class="empty" hidden>No events yet. Trigger a push or PR in the action repo.</div>
+      </section>
+    </main>
+
+    <script>
+      const POLL_MS = 15000;
+
+      function ordinalSuffix(day) {
+        if (day % 100 >= 11 && day % 100 <= 13) return "th";
+        switch (day % 10) {
+          case 1: return "st";
+          case 2: return "nd";
+          case 3: return "rd";
+          default: return "th";
+        }
+      }
+
+      function formatTimestamp(iso) {
+        if (!iso) return "—";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return "—";
+
+        const day = d.getUTCDate();
+        const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+        const month = monthNames[d.getUTCMonth()];
+        const year = d.getUTCFullYear();
+
+        let hours = d.getUTCHours();
+        const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+        const ampm = hours >= 12 ? "PM" : "AM";
+        hours = hours % 12;
+        hours = hours ? hours : 12;
+
+        return `${day}${ordinalSuffix(day)} ${month} ${year} - ${hours}:${minutes} ${ampm} UTC`;
+      }
+
+      function formatEvent(e) {
+        const ts = formatTimestamp(e.timestamp);
+        if (e.action === "push") {
+          return `${e.author} pushed to ${e.to_branch} on ${ts}`;
+        }
+        if (e.action === "pull_request") {
+          return `${e.author} submitted a pull request from ${e.from_branch} to ${e.to_branch} on ${ts}`;
+        }
+        if (e.action === "merge") {
+          return `${e.author} merged branch ${e.from_branch} to ${e.to_branch} on ${ts}`;
+        }
+        return null;
+      }
+
+      function setStatus(text) {
+        document.getElementById("status").textContent = text ? `(${text})` : "";
+      }
+
+      async function fetchEvents() {
+        setStatus("fetching");
+        try {
+          const res = await fetch("/events?limit=50", { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          renderEvents(Array.isArray(data) ? data : []);
+          setStatus("");
+          document.getElementById("lastUpdated").textContent = formatTimestamp(new Date().toISOString());
+        } catch (err) {
+          setStatus("error");
+        }
+      }
+
+      function renderEvents(events) {
+        const list = document.getElementById("events");
+        list.innerHTML = "";
+
+        const rows = events
+          .map((e) => ({ raw: e, text: formatEvent(e) }))
+          .filter((x) => x.text);
+
+        document.getElementById("empty").hidden = rows.length !== 0;
+
+        for (const r of rows) {
+          const li = document.createElement("li");
+          li.className = "event";
+          li.textContent = r.text;
+          list.appendChild(li);
+        }
+      }
+
+      fetchEvents();
+      setInterval(fetchEvents, POLL_MS);
+    </script>
+  </body>
+</html>
